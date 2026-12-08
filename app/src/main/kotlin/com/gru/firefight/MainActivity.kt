@@ -1,33 +1,28 @@
 package com.gru.firefight
 
 import android.app.Activity
-import android.opengl.GLES30
 import android.opengl.GLSurfaceView
 import android.os.Bundle
 import android.view.View
-import javax.microedition.khronos.egl.EGLConfig
-import javax.microedition.khronos.opengles.GL10
+import com.gru.firefight.gfx.Camera
+import com.gru.firefight.input.CameraController
 
 class MainActivity : Activity() {
     private lateinit var surface: GLSurfaceView
+    private val camera = Camera()
+    private lateinit var renderer: GameRenderer
+    private lateinit var controller: CameraController
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         surface = GLSurfaceView(this)
         surface.setEGLContextClientVersion(3)
-        surface.setRenderer(object : GLSurfaceView.Renderer {
-            override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
-                GLES30.glClearColor(0.10f, 0.14f, 0.09f, 1f)
-            }
-
-            override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
-                GLES30.glViewport(0, 0, width, height)
-            }
-
-            override fun onDrawFrame(gl: GL10?) {
-                GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
-            }
-        })
+        surface.setEGLConfigChooser(8, 8, 8, 8, 0, 0)
+        surface.preserveEGLContextOnPause = true
+        renderer = GameRenderer(camera)
+        surface.setRenderer(renderer)
+        controller = CameraController(surface, camera) { x, y -> renderer.onTap(x, y) }
+        surface.setOnTouchListener { _, event -> controller.onTouch(event) }
         setContentView(surface)
     }
 
