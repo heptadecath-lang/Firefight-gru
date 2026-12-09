@@ -22,7 +22,11 @@ object VillageLayout {
         add(ObjectKind.HOUSE, 80f, 56f, 96f, 70f)
 
         // Fences: yard boundaries, a gap at x 60..64 is the road
-        add(ObjectKind.FENCE, 6f, 34f, 60f, 34.4f)
+        // The horizontal yard fence is split at the vertical fences (x 12..12.4 and 30..30.4)
+        // so that no two footprints overlap; the segments meet end to end.
+        add(ObjectKind.FENCE, 6f, 34f, 12f, 34.4f)
+        add(ObjectKind.FENCE, 12.4f, 34f, 30f, 34.4f)
+        add(ObjectKind.FENCE, 30.4f, 34f, 60f, 34.4f)
         add(ObjectKind.FENCE, 64f, 34f, 122f, 34.4f)
         add(ObjectKind.FENCE, 12f, 28f, 12.4f, 48f)
         add(ObjectKind.FENCE, 30f, 28f, 30.4f, 40f)
