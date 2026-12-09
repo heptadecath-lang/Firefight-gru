@@ -1,7 +1,5 @@
 package com.gru.firefight.world
 
-import kotlin.random.Random
-
 /** Game state for the map: spawned units and their orders. Used only on the GL thread. */
 class World(val map: VillageMap) {
     val pathfinder = Pathfinder(map)

@@ -40,9 +40,7 @@ class UnitRenderer(private val sprites: SpriteTextureCache?, private val white: 
     private fun drawFallback(batch: SpriteBatch, camera: Camera, unit: GameUnit) {
         val t = unit.type
         val h = t.boxHalf
-        val r = if (t.isVehicle) 0.30f else 0.22f
-        val g = if (t.isVehicle) 0.32f else 0.32f
-        val b = if (t.isVehicle) 0.22f else 0.18f
+        val (r, g, b) = if (t.isVehicle) Triple(0.30f, 0.32f, 0.22f) else Triple(0.22f, 0.32f, 0.18f)
         IsoBox.draw(batch, camera, white, unit.x - h, unit.y - h, unit.x + h, unit.y + h, t.boxHeight, r, g, b)
     }
 }
