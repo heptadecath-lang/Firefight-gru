@@ -1,14 +1,13 @@
 package com.gru.firefight.world
 
-import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.random.Random
 
 /**
- * Fire, suppression and the enemy AI. Units shoot at the nearest enemy they can see, preferring
- * one with a clear line. When the target is hidden behind a wall, a unit with a structure weapon
- * (RPG-7, T-72) fires at that wall. Enemies take cover when pinned, shoot from cover and advance
- * when nothing is in clear view.
+ * Fire, suppression and the enemy AI. A unit shoots at its assigned target when it can see it, or
+ * else at the nearest enemy it can see, preferring one with a clear line. When the target is hidden
+ * behind a wall, a unit with a structure weapon (RPG-7, T-72) fires at that wall. Enemies take cover
+ * when pinned, shoot from cover and advance when nothing is in clear view. Retreating units do not fire.
  */
 class Combat(private val world: World, private val random: Random = Random.Default) {
     private var decisionTimer = 0f
@@ -30,9 +29,9 @@ class Combat(private val world: World, private val random: Random = Random.Defau
     private fun eye(u: GameUnit): Float = world.visibility.eyeHeight(u.type)
 
     private fun shoot(s: GameUnit) {
-        if (s.cooldown > 0f || s.ammo <= 0) return
+        if (s.cooldown > 0f || s.ammo <= 0 || s.retreating) return
         val w = Weapons.of(s.type)
-        val target = nearestVisibleEnemy(s, w.range) ?: return
+        val target = assignedTarget(s, w.range) ?: nearestVisibleEnemy(s, w.range) ?: return
         val vis = world.visibility
         if (vis.clear(s.x, s.y, eye(s), target.x, target.y, eye(target))) {
             fireAtUnit(s, target, w)
@@ -43,16 +42,25 @@ class Combat(private val world: World, private val random: Random = Random.Defau
         }
     }
 
+    /** The unit's ordered target, if it is still alive, visible and within [range]. */
+    private fun assignedTarget(s: GameUnit, range: Float): GameUnit? {
+        val id = s.assignedTargetId ?: return null
+        val t = world.unitById(id) ?: return null
+        if (!t.alive || t.side == s.side || !world.isVisibleTo(s.side, t)) return null
+        return if (hypot(t.x - s.x, t.y - s.y) <= range) t else null
+    }
+
     private fun fireAtUnit(s: GameUnit, t: GameUnit, w: Weapon) {
         s.spend(w)
         val d = hypot(t.x - s.x, t.y - s.y)
         val cover = if (t.inCover) COVER_HIT_FACTOR else 1f
         val p = w.accuracy * (1f - 0.5f * d / w.range) * (1f - 0.7f * s.suppression) * cover
+        val sup = w.suppression * if (s.suppressing) 2f else 1f
         if (random.nextFloat() < p) {
             t.takeHit(w.damage, s.x, s.y)
-            t.addSuppression(w.suppression)
+            t.addSuppression(sup)
         } else {
-            t.addSuppression(w.suppression * 0.5f)
+            t.addSuppression(sup * 0.5f)
         }
     }
 
@@ -95,8 +103,8 @@ class Combat(private val world: World, private val random: Random = Random.Defau
     private fun seekCover(e: GameUnit) {
         val veh = e.type.isVehicle
         val pf = world.pathfinder
-        val ci = floor(e.x).toInt()
-        val cj = floor(e.y).toInt()
+        val ci = kotlin.math.floor(e.x).toInt()
+        val cj = kotlin.math.floor(e.y).toInt()
         var best: Point? = null
         var bestD = Float.MAX_VALUE
         for (dj in -COVER_SEARCH..COVER_SEARCH) {

@@ -30,6 +30,8 @@ class World(initial: VillageMap) {
         }
     }
 
+    fun unitById(id: Int): GameUnit? = unitList.firstOrNull { it.id == id }
+
     /**
      * Orders the friendly force to move. Infantry and vehicles take their formation offsets around
      * the target; a unit whose route is blocked stops where it is.

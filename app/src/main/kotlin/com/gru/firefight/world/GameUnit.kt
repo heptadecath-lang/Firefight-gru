@@ -44,6 +44,18 @@ class GameUnit(
     var inCover = false
         internal set
 
+    /** Enemy the unit was ordered to shoot; cleared by any other order. */
+    var assignedTargetId: Int? = null
+        internal set
+
+    /** True when the fire order was "suppress": shots add double suppression. */
+    var suppressing = false
+        internal set
+
+    /** True after a retreat order: the unit moves to the rally point and does not fire. */
+    var retreating = false
+        internal set
+
     val alive: Boolean get() = hp > 0f
 
     /** Share of incoming damage that reaches the unit, from cover alone. */
@@ -59,6 +71,13 @@ class GameUnit(
     }
 
     fun stop() = path.clear()
+
+    /** Forgets fire, suppression and retreat orders. Called before every new order. */
+    fun clearOrders() {
+        assignedTargetId = null
+        suppressing = false
+        retreating = false
+    }
 
     /** Moves along the current path at the unit's speed and turns it towards the movement. */
     fun update(dt: Float) {
@@ -105,13 +124,16 @@ class GameUnit(
         suppression = min(1f, suppression + amount)
     }
 
-    /** Applies a hit from a shot fired at (fx, fy). Cover and vehicle armour reduce the damage. */
+    /** Applies a hit from a shot fired from (fx, fy). Cover and vehicle armour reduce the damage. */
     fun takeHit(damage: Float, fx: Float, fy: Float) {
         var k = damageMultiplier
         if (type.isVehicle) k *= armorFactor(fx, fy)
         hp -= damage * k
         addSuppression(SUPPRESSION_ON_HIT)
-        if (!alive) stop()
+        if (!alive) {
+            stop()
+            clearOrders()
+        }
     }
 
     /** Front armour takes the least damage, rear the most. The shot comes from the direction of (fx, fy). */

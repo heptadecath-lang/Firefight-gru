@@ -10,6 +10,8 @@ import com.gru.firefight.gfx.IsoBox
 import com.gru.firefight.gfx.ProceduralTextures
 import com.gru.firefight.gfx.SpriteBatch
 import com.gru.firefight.gfx.Texture
+import com.gru.firefight.orders.OrderType
+import com.gru.firefight.orders.Orders
 import com.gru.firefight.render.UnitRenderer
 import com.gru.firefight.render.sprites.SpriteCatalog
 import com.gru.firefight.render.sprites.SpriteTextureCache
@@ -32,6 +34,7 @@ class GameRenderer(private val camera: Camera, private val context: Context) : G
     private lateinit var mapRenderer: MapRenderer
     private lateinit var unitRenderer: UnitRenderer
     private lateinit var world: World
+    private lateinit var orders: Orders
     private var spriteCache: SpriteTextureCache? = null
 
     private val bounds = FloatArray(4)
@@ -42,7 +45,17 @@ class GameRenderer(private val camera: Camera, private val context: Context) : G
     private var markerAge = MARKER_LIFETIME
 
     /** Set by a tap, consumed on the next frame so orders are applied on the GL thread. */
-    @Volatile private var pendingMove = false
+    @Volatile private var pendingTap = false
+
+    /** Simulation state. Written only on the GL thread, through queueEvent from the UI. */
+    var paused = false
+        private set
+    var speed = 1
+        private set
+
+    /** Receives the HUD text about four times a second, on the GL thread. */
+    var hudListener: ((String) -> Unit)? = null
+    private var hudTimer = 0f
 
     private var lastNanos = 0L
     private var fpsFrames = 0
@@ -64,6 +77,7 @@ class GameRenderer(private val camera: Camera, private val context: Context) : G
         mapRenderer = MapRenderer(white)
         world.spawnStandardRoster()
         world.spawnEnemyForce()
+        orders = Orders(world)
 
         spriteCache?.release()
         spriteCache = null
@@ -84,13 +98,26 @@ class GameRenderer(private val camera: Camera, private val context: Context) : G
         camera.setViewport(width, height)
     }
 
-    /** Called with the screen position of a tap. The move order itself runs on the next frame. */
+    /** Called with the screen position of a tap. The order itself runs on the next frame. */
     fun onTap(screenX: Float, screenY: Float) {
         camera.screenToWorld(screenX, screenY, point)
         markerX = min(GameConfig.MAP_WIDTH, max(0f, point[0]))
         markerY = min(GameConfig.MAP_HEIGHT, max(0f, point[1]))
         markerAge = 0f
-        pendingMove = true
+        pendingTap = true
+    }
+
+    /** Call on the GL thread only. */
+    fun setMode(mode: OrderType) = orders.setMode(mode)
+
+    /** Call on the GL thread only. */
+    fun togglePause() {
+        paused = !paused
+    }
+
+    /** Call on the GL thread only. Switches between normal speed and double speed. */
+    fun toggleSpeed() {
+        speed = if (speed == 1) 2 else 1
     }
 
     override fun onDrawFrame(gl: GL10?) {
@@ -99,16 +126,23 @@ class GameRenderer(private val camera: Camera, private val context: Context) : G
         lastNanos = now
         markerAge += dt
 
-        if (pendingMove) {
-            pendingMove = false
-            world.orderMove(markerX, markerY)
+        if (pendingTap) {
+            pendingTap = false
+            orders.onTap(markerX, markerY)
         }
-        world.update(dt)
+        world.update(if (paused) 0f else dt * speed)
+
+        hudTimer += dt
+        if (hudTimer >= HUD_INTERVAL) {
+            hudTimer = 0f
+            hudListener?.invoke(hudText())
+        }
 
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
         batch.begin(camera.viewW, camera.viewH)
         drawGround()
         drawWorld()
+        drawSelection()
         drawMarker()
         batch.end()
         trackFps()
@@ -165,6 +199,25 @@ class GameRenderer(private val camera: Camera, private val context: Context) : G
         }
     }
 
+    /** A blue ring under the selected unit. */
+    private fun drawSelection() {
+        val sel = orders.selected?.takeIf { it.alive } ?: return
+        val half = if (sel.type.isVehicle) 2.2f else 0.9f
+        val x0 = sel.x - half
+        val y0 = sel.y - half
+        val x1 = sel.x + half
+        val y1 = sel.y + half
+        batch.quad(
+            ringTexture,
+            camera.screenX(x0, y0), camera.screenY(x0, y0, 0f),
+            camera.screenX(x1, y0), camera.screenY(x1, y0, 0f),
+            camera.screenX(x1, y1), camera.screenY(x1, y1, 0f),
+            camera.screenX(x0, y1), camera.screenY(x0, y1, 0f),
+            0f, 0f, 1f, 1f,
+            0.35f, 0.7f, 1f, 0.9f
+        )
+    }
+
     private fun drawMarker() {
         if (markerAge >= MARKER_LIFETIME) return
         val k = markerAge / MARKER_LIFETIME
@@ -185,6 +238,24 @@ class GameRenderer(private val camera: Camera, private val context: Context) : G
         )
     }
 
+    private fun hudText(): String {
+        val friends = world.units.filter { it.side == Side.FRIENDLY }
+        val infantry = friends.filter { !it.type.isVehicle }
+        val infantryAlive = infantry.count { it.alive }
+        val vehicles = friends.filter { it.type.isVehicle }.joinToString("  ") { v ->
+            if (v.alive) "${v.type.name} ${(100f * v.hp / v.type.hp).toInt()}%" else "${v.type.name} уничтожен"
+        }
+        val sel = orders.selected?.takeIf { it.alive }
+        val selLine = if (sel == null) {
+            "Выбран: никто, тап по бойцу"
+        } else {
+            "Выбран: ${sel.type.name}, патроны ${sel.ammo}, HP ${sel.hp.toInt()}"
+        }
+        val enemies = world.units.count { it.side == Side.ENEMY && it.alive }
+        val state = if (paused) "пауза" else "x$speed"
+        return "Отряд $infantryAlive/${infantry.size}   $vehicles\n$selLine\nПриказ: ${orders.mode.label}   Врагов: $enemies   $state"
+    }
+
     private fun trackFps() {
         val now = SystemClock.elapsedRealtime()
         if (fpsStart == 0L) fpsStart = now
@@ -199,5 +270,6 @@ class GameRenderer(private val camera: Camera, private val context: Context) : G
 
     companion object {
         private const val MARKER_LIFETIME = 1.2f
+        private const val HUD_INTERVAL = 0.25f
     }
 }
