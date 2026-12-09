@@ -142,10 +142,15 @@ class GameRenderer(private val camera: Camera, private val context: Context) : G
         }
     }
 
-    /** Houses, fences, cars and units interleaved back to front by their ground depth (x + y). */
+    /**
+     * Houses, fences, cars and units interleaved back to front by their ground depth (x + y).
+     * Enemy units are drawn only while the squad can see them.
+     */
     private fun drawWorld() {
         val objects = mapRenderer.visible(bounds)
-        val units = world.units.sortedBy { it.x + it.y }
+        val units = world.units
+            .filter { world.isVisibleToPlayer(it) }
+            .sortedBy { it.x + it.y }
         var i = 0
         var j = 0
         while (i < objects.size || j < units.size) {

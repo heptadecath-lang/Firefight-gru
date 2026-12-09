@@ -3,6 +3,7 @@ package com.gru.firefight.world
 /** Game state for the map: spawned units and their orders. Used only on the GL thread. */
 class World(val map: VillageMap) {
     val pathfinder = Pathfinder(map)
+    val visibility = Visibility(map)
 
     private val unitList = ArrayList<GameUnit>()
     val units: List<GameUnit> get() = unitList
@@ -27,7 +28,19 @@ class World(val map: VillageMap) {
     }
 
     fun update(dt: Float) {
-        for (unit in unitList) unit.update(dt)
+        for (unit in unitList) {
+            unit.update(dt)
+            unit.inCover = visibility.inCover(unit.x, unit.y)
+        }
+    }
+
+    /**
+     * Friendly units are always shown. Any other unit is shown only while a friendly unit has it
+     * within sight range and an unobstructed line of sight.
+     */
+    fun isVisibleToPlayer(target: GameUnit): Boolean {
+        if (target.side == Side.FRIENDLY) return true
+        return unitList.any { it.side == Side.FRIENDLY && visibility.canSee(it, target) }
     }
 
     private fun spawn(types: List<UnitType>) {
