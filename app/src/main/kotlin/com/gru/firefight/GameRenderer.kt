@@ -14,6 +14,7 @@ import com.gru.firefight.render.UnitRenderer
 import com.gru.firefight.render.sprites.SpriteCatalog
 import com.gru.firefight.render.sprites.SpriteTextureCache
 import com.gru.firefight.world.MapRenderer
+import com.gru.firefight.world.Side
 import com.gru.firefight.world.VillageLayout
 import com.gru.firefight.world.World
 import javax.microedition.khronos.egl.EGLConfig
@@ -59,10 +60,10 @@ class GameRenderer(private val camera: Camera, private val context: Context) : G
         ring.recycle()
 
         white = IsoBox.createWhite()
-        val map = VillageLayout.build()
-        mapRenderer = MapRenderer(map, white)
-        world = World(map)
+        world = World(VillageLayout.build())
+        mapRenderer = MapRenderer(white)
         world.spawnStandardRoster()
+        world.spawnEnemyForce()
 
         spriteCache?.release()
         spriteCache = null
@@ -144,12 +145,12 @@ class GameRenderer(private val camera: Camera, private val context: Context) : G
 
     /**
      * Houses, fences, cars and units interleaved back to front by their ground depth (x + y).
-     * Enemy units are drawn only while the squad can see them.
+     * Dead units are hidden, enemy units only while the squad can see them.
      */
     private fun drawWorld() {
-        val objects = mapRenderer.visible(bounds)
+        val objects = mapRenderer.visible(world.map.objects, bounds)
         val units = world.units
-            .filter { world.isVisibleToPlayer(it) }
+            .filter { it.alive && world.isVisibleTo(Side.FRIENDLY, it) }
             .sortedBy { it.x + it.y }
         var i = 0
         var j = 0

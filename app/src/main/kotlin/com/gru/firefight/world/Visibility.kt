@@ -13,10 +13,12 @@ import kotlin.math.min
 class Visibility(map: VillageMap) {
     private val solids: List<MapObject> = map.objects
 
-    /** True when the segment from (ax, ay) at height ah to (bx, by) at height bh crosses no solid object. */
-    fun clear(ax: Float, ay: Float, ah: Float, bx: Float, by: Float, bh: Float): Boolean {
+    /** The solid object nearest to (ax, ay) on the segment towards (bx, by), or null when the line is clear. */
+    fun firstBlocker(ax: Float, ay: Float, ah: Float, bx: Float, by: Float, bh: Float): MapObject? {
         val dx = bx - ax
         val dy = by - ay
+        var best: MapObject? = null
+        var bestT = Float.MAX_VALUE
         for (o in solids) {
             var t0 = 0f
             var t1 = 1f
@@ -49,10 +51,17 @@ class Visibility(map: VillageMap) {
             if (t0 > t1) continue
             val hA = ah + (bh - ah) * t0
             val hB = ah + (bh - ah) * t1
-            if (min(hA, hB) < o.kind.height) return false
+            if (min(hA, hB) < o.kind.height && t0 < bestT) {
+                bestT = t0
+                best = o
+            }
         }
-        return true
+        return best
     }
+
+    /** True when the segment from (ax, ay) at height ah to (bx, by) at height bh crosses no solid object. */
+    fun clear(ax: Float, ay: Float, ah: Float, bx: Float, by: Float, bh: Float): Boolean =
+        firstBlocker(ax, ay, ah, bx, by, bh) == null
 
     /** Eye height of a unit on the ground plane, in metres. */
     fun eyeHeight(type: UnitType): Float = if (type.isVehicle) VEHICLE_EYE else INFANTRY_EYE
