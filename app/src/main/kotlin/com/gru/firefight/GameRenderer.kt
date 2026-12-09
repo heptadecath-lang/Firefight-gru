@@ -1,15 +1,21 @@
 package com.gru.firefight
 
+import android.content.Context
 import android.opengl.GLES30
 import android.opengl.GLSurfaceView
 import android.os.SystemClock
 import android.util.Log
 import com.gru.firefight.gfx.Camera
+import com.gru.firefight.gfx.IsoBox
 import com.gru.firefight.gfx.ProceduralTextures
 import com.gru.firefight.gfx.SpriteBatch
 import com.gru.firefight.gfx.Texture
+import com.gru.firefight.render.UnitRenderer
+import com.gru.firefight.render.sprites.SpriteCatalog
+import com.gru.firefight.render.sprites.SpriteTextureCache
 import com.gru.firefight.world.MapRenderer
 import com.gru.firefight.world.VillageLayout
+import com.gru.firefight.world.World
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
 import kotlin.math.ceil
@@ -17,11 +23,15 @@ import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 
-class GameRenderer(private val camera: Camera) : GLSurfaceView.Renderer {
+class GameRenderer(private val camera: Camera, private val context: Context) : GLSurfaceView.Renderer {
     private lateinit var batch: SpriteBatch
     private lateinit var groundTexture: Texture
     private lateinit var ringTexture: Texture
+    private lateinit var white: Texture
     private lateinit var mapRenderer: MapRenderer
+    private lateinit var unitRenderer: UnitRenderer
+    private lateinit var world: World
+    private var spriteCache: SpriteTextureCache? = null
 
     private val bounds = FloatArray(4)
     private val point = FloatArray(2)
@@ -29,6 +39,9 @@ class GameRenderer(private val camera: Camera) : GLSurfaceView.Renderer {
     private var markerX = 0f
     private var markerY = 0f
     private var markerAge = MARKER_LIFETIME
+
+    /** Set by a tap, consumed on the next frame so orders are applied on the GL thread. */
+    @Volatile private var pendingMove = false
 
     private var lastNanos = 0L
     private var fpsFrames = 0
@@ -44,8 +57,23 @@ class GameRenderer(private val camera: Camera) : GLSurfaceView.Renderer {
         val ring = ProceduralTextures.ring()
         ringTexture = Texture.fromBitmap(ring, mipmaps = false)
         ring.recycle()
-        mapRenderer = MapRenderer(VillageLayout.build())
-        mapRenderer.createTexture()
+
+        white = IsoBox.createWhite()
+        val map = VillageLayout.build()
+        mapRenderer = MapRenderer(map, white)
+        world = World(map)
+        world.spawnStandardRoster()
+
+        spriteCache?.release()
+        spriteCache = null
+        val missing = SpriteCatalog.missing(context.assets)
+        if (missing.isEmpty()) {
+            spriteCache = SpriteTextureCache(context)
+        } else {
+            Log.w(GameConfig.TAG, "Sprites missing (${missing.size}), drawing unit boxes. First: ${missing.first()}")
+        }
+        unitRenderer = UnitRenderer(spriteCache, white)
+
         camera.setMap(GameConfig.MAP_WIDTH, GameConfig.MAP_HEIGHT)
         lastNanos = 0L
     }
@@ -55,12 +83,13 @@ class GameRenderer(private val camera: Camera) : GLSurfaceView.Renderer {
         camera.setViewport(width, height)
     }
 
-    /** Called on the GL thread with the screen position of a tap. */
+    /** Called with the screen position of a tap. The move order itself runs on the next frame. */
     fun onTap(screenX: Float, screenY: Float) {
         camera.screenToWorld(screenX, screenY, point)
         markerX = min(GameConfig.MAP_WIDTH, max(0f, point[0]))
         markerY = min(GameConfig.MAP_HEIGHT, max(0f, point[1]))
         markerAge = 0f
+        pendingMove = true
     }
 
     override fun onDrawFrame(gl: GL10?) {
@@ -69,10 +98,16 @@ class GameRenderer(private val camera: Camera) : GLSurfaceView.Renderer {
         lastNanos = now
         markerAge += dt
 
+        if (pendingMove) {
+            pendingMove = false
+            world.orderMove(markerX, markerY)
+        }
+        world.update(dt)
+
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
         batch.begin(camera.viewW, camera.viewH)
         drawGround()
-        mapRenderer.draw(batch, camera, bounds)
+        drawWorld()
         drawMarker()
         batch.end()
         trackFps()
@@ -103,6 +138,23 @@ class GameRenderer(private val camera: Camera) : GLSurfaceView.Renderer {
                     camera.screenX(x0, y1), camera.screenY(x0, y1, 0f),
                     u0, v0, u0 + 0.5f - 2 * eps, v0 + 0.5f - 2 * eps
                 )
+            }
+        }
+    }
+
+    /** Houses, fences, cars and units interleaved back to front by their ground depth (x + y). */
+    private fun drawWorld() {
+        val objects = mapRenderer.visible(bounds)
+        val units = world.units.sortedBy { it.x + it.y }
+        var i = 0
+        var j = 0
+        while (i < objects.size || j < units.size) {
+            val takeObject = j >= units.size ||
+                (i < objects.size && objects[i].x1 + objects[i].y1 <= units[j].x + units[j].y)
+            if (takeObject) {
+                mapRenderer.drawObject(batch, camera, objects[i++])
+            } else {
+                unitRenderer.draw(batch, camera, units[j++])
             }
         }
     }

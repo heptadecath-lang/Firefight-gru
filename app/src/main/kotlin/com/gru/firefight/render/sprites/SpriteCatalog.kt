@@ -3,7 +3,7 @@ package com.gru.firefight.render.sprites
 import android.content.res.AssetManager
 import java.io.IOException
 
-/** Resolves sprite file paths and verifies that every slot is filled. */
+/** Resolves sprite file paths and checks that every slot is filled. */
 object SpriteCatalog {
     const val ROOT = "sprites"
 
@@ -13,11 +13,14 @@ object SpriteCatalog {
     fun allPaths(): List<String> =
         UnitSprite.values().flatMap { sprite -> Direction.values().map { path(sprite, it) } }
 
-    /** Fails fast with the list of missing files. Call once at startup. */
+    /** Sprite files that are not in the APK assets. Empty when every slot is filled. */
+    fun missing(assets: AssetManager): List<String> = allPaths().filterNot { exists(assets, it) }
+
+    /** Fails fast with the list of missing files. */
     fun verifyAll(assets: AssetManager) {
-        val missing = allPaths().filterNot { exists(assets, it) }
-        check(missing.isEmpty()) {
-            "Missing sprite assets (${missing.size}): ${missing.take(10).joinToString()}"
+        val absent = missing(assets)
+        check(absent.isEmpty()) {
+            "Missing sprite assets (${absent.size}): ${absent.take(10).joinToString()}"
         }
     }
 

@@ -19,7 +19,7 @@ class MainActivity : Activity() {
         surface.setEGLContextClientVersion(3)
         surface.setEGLConfigChooser(8, 8, 8, 8, 0, 0)
         surface.preserveEGLContextOnPause = true
-        renderer = GameRenderer(camera)
+        renderer = GameRenderer(camera, applicationContext)
         surface.setRenderer(renderer)
         controller = CameraController(surface, camera) { x, y -> renderer.onTap(x, y) }
         surface.setOnTouchListener { _, event -> controller.onTouch(event) }
