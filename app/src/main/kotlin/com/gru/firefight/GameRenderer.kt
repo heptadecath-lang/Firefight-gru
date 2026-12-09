@@ -8,6 +8,8 @@ import com.gru.firefight.gfx.Camera
 import com.gru.firefight.gfx.ProceduralTextures
 import com.gru.firefight.gfx.SpriteBatch
 import com.gru.firefight.gfx.Texture
+import com.gru.firefight.world.MapRenderer
+import com.gru.firefight.world.VillageLayout
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
 import kotlin.math.ceil
@@ -19,6 +21,7 @@ class GameRenderer(private val camera: Camera) : GLSurfaceView.Renderer {
     private lateinit var batch: SpriteBatch
     private lateinit var groundTexture: Texture
     private lateinit var ringTexture: Texture
+    private lateinit var mapRenderer: MapRenderer
 
     private val bounds = FloatArray(4)
     private val point = FloatArray(2)
@@ -41,6 +44,8 @@ class GameRenderer(private val camera: Camera) : GLSurfaceView.Renderer {
         val ring = ProceduralTextures.ring()
         ringTexture = Texture.fromBitmap(ring, mipmaps = false)
         ring.recycle()
+        mapRenderer = MapRenderer(VillageLayout.build())
+        mapRenderer.createTexture()
         camera.setMap(GameConfig.MAP_WIDTH, GameConfig.MAP_HEIGHT)
         lastNanos = 0L
     }
@@ -67,6 +72,7 @@ class GameRenderer(private val camera: Camera) : GLSurfaceView.Renderer {
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
         batch.begin(camera.viewW, camera.viewH)
         drawGround()
+        mapRenderer.draw(batch, camera, bounds)
         drawMarker()
         batch.end()
         trackFps()
