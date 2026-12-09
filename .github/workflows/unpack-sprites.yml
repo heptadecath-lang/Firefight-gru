@@ -1,0 +1,57 @@
+name: Unpack sprites
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/unpack-sprites.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  unpack:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Unpack sprite archive
+        run: |
+          set -e
+          ZIP=$(find app/src/main/assets/sprites -maxdepth 1 -name '*.zip' -print -quit)
+          if [ -z "$ZIP" ]; then echo "no zip found in app/src/main/assets/sprites"; exit 1; fi
+          echo "archive: $ZIP"
+          unzip -t "$ZIP"
+          cd app/src/main/assets
+          unzip -o "sprites/$(basename "$ZIP")"
+          rm -f "sprites/$(basename "$ZIP")" sprites/1
+          cd ../../../..
+          rm -f assets/sprites/Test
+          echo "--- png count (expect 86) ---"
+          COUNT=$(find app/src/main/assets/sprites -name '*.png' | wc -l)
+          echo "png: $COUNT"
+          [ "$COUNT" -eq 86 ] || { echo "unexpected png count"; exit 1; }
+          test -f app/src/main/assets/sprites/infantry/commander_ak12/N.png
+          test -f app/src/main/assets/sprites/vehicles/bmp2m/N.png
+          test -f app/src/main/assets/sprites/map/house_a.png
+          echo OK
+
+      - name: Commit unpacked sprites
+        run: |
+          git config user.name "APEX Core"
+          git config user.email "apex-core@users.noreply.github.com"
+          git add -A app/src/main/assets/sprites assets/sprites
+          git status --short | head -20
+          if git diff --cached --quiet; then
+            echo "nothing to commit"
+          else
+            git commit -m "Unpack sprites: 86 PNG into assets/sprites/"
+            git push
+          fi
+
+      - name: Trigger APK build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run build.yml --ref main
